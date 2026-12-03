@@ -44,6 +44,27 @@ export function codexExecutableInApp(appPath, platform = process.platform) {
   return path.join(appPath, "Contents", "Resources", "codex");
 }
 
+// Newer ChatGPT.app builds ship the CLI one level deeper. Both layouts are
+// checked wherever the app bundle is scanned.
+const DARWIN_APP_BUNDLED_CLI_CANDIDATES = (appPath) => [
+  path.join(appPath, "Contents", "Resources", "codex"),
+  path.join(
+    appPath,
+    "Contents",
+    "Resources",
+    "codex-cli",
+    "CodexCLI.app",
+    "Contents",
+    "MacOS",
+    "codex",
+  ),
+];
+
+// The bare-"codex" fallback is warned about at most once per process: callers
+// spawn the resolved name and report ENOENT on their own, so a warn per
+// resolution would stack up across quota checks and catalog discovery.
+let warnedBareCodexFallback = false;
+
 export function resolveCodexExecutable({
   explicit = process.env.CODEX_EXECUTABLE,
   appPath,
@@ -56,6 +77,10 @@ export function resolveCodexExecutable({
   if (appPath) {
     const bundled = executableFile(codexExecutableInApp(appPath, platform));
     if (bundled) return bundled;
+    if (platform === "darwin") {
+      const deepBundled = executableFile(DARWIN_APP_BUNDLED_CLI_CANDIDATES(appPath)[1]);
+      if (deepBundled) return deepBundled;
+    }
   }
 
   const installedCli = executableOnPath(env, platform);
@@ -64,14 +89,23 @@ export function resolveCodexExecutable({
   if (platform === "darwin") {
     for (const applicationDirectory of ["/Applications", path.join(homeDirectory, "Applications")]) {
       for (const applicationName of ["ChatGPT.app", "Codex.app"]) {
-        const bundled = executableFile(codexExecutableInApp(
-          path.join(applicationDirectory, applicationName),
-          platform,
-        ));
-        if (bundled) return bundled;
+        const appPath = path.join(applicationDirectory, applicationName);
+        for (const candidate of DARWIN_APP_BUNDLED_CLI_CANDIDATES(appPath)) {
+          const bundled = executableFile(candidate);
+          if (bundled) return bundled;
+        }
       }
     }
   }
 
+  // Every caller spawns the resolved executable and reports ENOENT on its own,
+  // so a warn per resolution would stack up across quota checks and catalog
+  // discovery. Log the diagnosis once per process instead.
+  if (!warnedBareCodexFallback) {
+    warnedBareCodexFallback = true;
+    console.warn(
+      "[codex-executable] Codex CLI not found: no CODEX_EXECUTABLE override, no entry on PATH, and no bundled CLI in the ChatGPT/Codex app bundles. Falling back to the bare name \"codex\"; spawns will fail with ENOENT until the CLI is installed or CODEX_EXECUTABLE is set.",
+    );
+  }
   return "codex";
 }
