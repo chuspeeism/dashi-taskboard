@@ -349,6 +349,14 @@ test("issues open an unsent native Codex composer in the confirmed project", () 
   assert.match(createThreadSource, /type: "navigate-to-route",\s*path: "\/",\s*state: \{\s*focusComposerNonce,\s*prefillPrompt: instruction,/);
   assert.match(createThreadSource, /type: "taskboard:thread-prepared", payload: \{ taskId \}/);
   assert.doesNotMatch(createThreadSource, /start-task-conversation|previousThreadId|threadId:/);
+  // The local switch must bring the projects page back before looking for the row:
+  // some Codex sidebar pages render no project rows, and without this the click
+  // silently falls to the workspace-root IPC (gone in Codex 26) and times out.
+  const selectRowIndex = createThreadSource.indexOf("if (!selectNativeProjectRow(projectId))");
+  assert.ok(selectRowIndex > 0, "local branch must select the project row");
+  const ensureIndex = createThreadSource.lastIndexOf("await ensureProjectRows();", selectRowIndex);
+  assert.ok(ensureIndex >= 0, "local branch must call ensureProjectRows before selecting the row");
+  assert.match(createThreadSource, /await ensureProjectRows\(\);\s*if \(!selectNativeProjectRow\(projectId\)\)/);
   assert.match(webApp, /title: task\.title,/);
   assert.match(webApp, /instruction: embeddedInstruction,/);
   assert.match(webApp, /type: "taskboard:create-thread"/);

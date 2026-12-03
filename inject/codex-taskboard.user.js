@@ -1396,6 +1396,12 @@
           ));
         }
         const { projectId, targetRoot } = target;
+        // The Codex sidebar remembers the last page across launches and some pages
+        // (scheduled tasks, plugins, explore, activity/search) render no project rows
+        // at all. Bring the projects page back before looking for the row, exactly
+        // like the remote path does; otherwise the click silently falls to the
+        // workspace-root IPC (gone in Codex 26) and the switch times out.
+        await ensureProjectRows();
         if (!selectNativeProjectRow(projectId)) {
           bridge.sendMessageFromView({
             type: "electron-add-new-workspace-root-option",
