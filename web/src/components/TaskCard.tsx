@@ -24,6 +24,8 @@ import { DueDateIcon, PriorityIcon, ProjectIcon } from "./SemanticIcons";
 import { LabelPicker } from "./LabelPicker";
 import { TaskPropertyPicker } from "./TaskPropertyPicker";
 import { TaskConversationMenu } from "./TaskConversationMenu";
+import { IssueCheckbox, useIssueSelection } from "./IssueSelection";
+import { IssueTree } from "./IssueTree";
 import completeIcon from "../assets/figma-taskboard/card-complete.svg";
 import processingAnimation from "../assets/figma-taskboard/loading-16.svg";
 
@@ -425,6 +427,7 @@ export function TaskCard({
   onOpenConversation,
 }: TaskCardProps) {
   const { locale, text } = useTaskboardI18n();
+  const selection = useIssueSelection();
   const displayIdentifier = task.externalKey ?? task.identifier;
   const [propertyMenu, setPropertyMenu] = useState<"priority" | "labels" | "assignee" | null>(null);
   const [savingProperty, setSavingProperty] = useState<"priority" | "labels" | "dueDate" | "assignee" | null>(null);
@@ -492,6 +495,7 @@ export function TaskCard({
       />
 
       <div className="card-topline">
+        <IssueCheckbox task={task} />
         <span className="card-reference">
           <span className="task-identifier">ID: {displayIdentifier}</span>
         </span>
@@ -539,6 +543,11 @@ export function TaskCard({
       {image && (
         <TaskCardMedia key={image} src={image} />
       )}
+
+      {selection && <IssueTree task={task} tasks={selection.tasks} onOpenTask={(issue) => {
+        const child = selection.tasks.find((candidate) => candidate.id === issue.id);
+        if (child) onEdit(child);
+      }} />}
 
       {showsProperties && (
         <div className="card-properties" aria-label={text("议题属性", "Issue properties")}>

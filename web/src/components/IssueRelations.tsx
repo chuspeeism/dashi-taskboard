@@ -12,6 +12,8 @@ import type {
   TaskRelationSummary,
 } from "../types";
 import { useTaskboardI18n } from "../i18n";
+import { IssueTree } from "./IssueTree";
+import { descendantProgress } from "../issueHierarchy";
 import { ActorAvatar } from "./ActorAvatar";
 import { LinearIcon } from "./LinearIcon";
 import {
@@ -343,7 +345,7 @@ export function IssueSubIssues({
   const { text } = useTaskboardI18n();
   const [savingId, setSavingId] = useState<string | null>(null);
   const subIssues = task.relations.subIssues;
-  const done = subIssues.filter((issue) => issue.status === "done").length;
+  const { done, total } = descendantProgress(task, new Map(tasks.map((candidate) => [candidate.id, candidate])));
   const directIds = new Set(subIssues.map((issue) => issue.id));
   const ancestors = new Set<string>([task.id]);
   let parent = task.relations.parent;
@@ -357,7 +359,7 @@ export function IssueSubIssues({
     && !ancestors.has(candidate.id)
     && !directIds.has(candidate.id)
   ));
-  const progress = subIssues.length > 0 ? Math.round((done / subIssues.length) * 100) : 0;
+  const progress = subIssues.length > 0 ? Math.round((done / total) * 100) : 0;
 
   return (
     <section className="issue-sub-issues" aria-labelledby="sub-issues-heading">
@@ -371,7 +373,7 @@ export function IssueSubIssues({
                 style={{ "--sub-issue-progress": `${progress}%` } as CSSProperties}
                 aria-hidden="true"
               />
-              {done}/{subIssues.length}
+              {done}/{total}
             </span>
           )}
         </div>
@@ -400,29 +402,12 @@ export function IssueSubIssues({
           />
         </div>
       </header>
-      {subIssues.length > 0 && (
-        <div className="issue-sub-issue-list">
-          {subIssues.map((issue) => {
-            const child = taskById.get(issue.id);
-            return (
-              <IssueRelationRow
-                issue={issue}
-                key={issue.id}
-                showAssignee
-                removing={savingId === issue.id}
-                onOpen={() => onOpenTask(issue)}
-                onRemove={() => {
-                  if (!child) return;
-                  setSavingId(issue.id);
-                  void onRemoveRelation(child, "parent", task.id)
-                    .catch(() => undefined)
-                    .finally(() => setSavingId(null));
-                }}
-              />
-            );
-          })}
-        </div>
-      )}
+      <IssueTree task={task} tasks={tasks} onOpenTask={onOpenTask} open onRemove={(child, parentId) => {
+        setSavingId(child.id);
+        void onRemoveRelation(child, "parent", parentId)
+          .catch(() => undefined)
+          .finally(() => setSavingId(null));
+      }} />
     </section>
   );
 }

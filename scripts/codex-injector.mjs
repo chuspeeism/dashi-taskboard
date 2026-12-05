@@ -2553,6 +2553,29 @@ async function sendHostResponse(cdp, executionContextId, response) {
   });
 }
 
+async function runTaskboardAutomation(cdp, request) {
+  const rpc = (method, body) => requestCodexAutomationViaCdp(
+    cdp,
+    undefined,
+    method,
+    body,
+  );
+  if (request.operation === "list") {
+    const stored = await reconcileStoredAutomationPolicy(
+      request,
+      rpc,
+    );
+    return stored ?? (
+      request.codexProjectKind === "remote"
+        ? { items: [] }
+        : reconcileTaskboardAutomation(request, rpc)
+    );
+  }
+  return request.operation === "apply-policy"
+    ? updateAndApplyQuotaPolicy(request, rpc)
+    : reconcileTaskboardAutomation(request, rpc);
+}
+
 function installTaskboardHostBinding(
   cdp,
   supervisor,
@@ -2613,30 +2636,7 @@ function installTaskboardHostBinding(
       ),
       openExternal: openExternalUrl,
       openAttachment,
-      runAutomation: (request) => (
-        (async () => {
-          const rpc = (method, body) => requestCodexAutomationViaCdp(
-            cdp,
-            undefined,
-            method,
-            body,
-          );
-          if (request.operation === "list") {
-            const stored = await reconcileStoredAutomationPolicy(
-              request,
-              rpc,
-            );
-            return stored ?? (
-              request.codexProjectKind === "remote"
-                ? { items: [] }
-                : reconcileTaskboardAutomation(request, rpc)
-            );
-          }
-          return request.operation === "apply-policy"
-            ? updateAndApplyQuotaPolicy(request, rpc)
-            : reconcileTaskboardAutomation(request, rpc);
-        })()
-      ),
+      runAutomation: (request) => runTaskboardAutomation(cdp, request),
       startConversation: (request) => (
         getOrStartTaskConversation(cdp, undefined, request)
       ),
@@ -3215,6 +3215,20 @@ async function main() {
       || typeof message.method !== "string"
     ) throw new Error("Invalid Codex host request");
     const connection = await codexConnectionForHost(message.hostId);
+    if (message.method === "taskboard/desktop-context") {
+      const result = await connection.send("Runtime.evaluate", {
+        expression: "window.__codexTaskboardInjection__.readContext()",
+        awaitPromise: true,
+        returnByValue: true,
+      });
+      if (result.exceptionDetails) throw new Error("无法读取 Codex 项目上下文");
+      return result.result.value;
+    }
+    if (message.method === "taskboard/desktop-automation") {
+      const request = parseTaskboardAutomationHostRequest(message.params);
+      if (!request) throw new Error("Invalid desktop automation request");
+      return runTaskboardAutomation(connection, request);
+    }
     return requestCodexAppServerViaCdp(
       connection,
       undefined,

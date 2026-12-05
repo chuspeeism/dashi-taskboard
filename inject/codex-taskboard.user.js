@@ -2292,6 +2292,12 @@
     refresh,
     reloadFrame,
     open: openTaskboard,
+    readContext: async () => {
+      if (!hostContextSnapshot) hostContextSnapshot = await captureHostContext();
+      const context = readHostContext();
+      return { ...hostContextSnapshot, ...context,
+        projects: context.projects.length ? context.projects : hostContextSnapshot.projects };
+    },
     close: closeTaskboard,
     destroy,
   };

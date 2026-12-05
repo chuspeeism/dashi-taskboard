@@ -33,6 +33,8 @@ import {
 } from "../shared/domain.mjs";
 import { resolveCodexExecutable } from "../shared/codex-executable.mjs";
 import { withoutTaskboardLauncherEnvironment } from "../shared/codex-environment.mjs";
+import { CodexHostAppServer } from "./codex-app-server.mjs";
+import { parseTaskboardAutomationHostRequest } from "../shared/taskboard-automation.mjs";
 import { AiChatService } from "./ai-chat.mjs";
 import {
   resolveAiWorkspace,
@@ -1385,6 +1387,8 @@ export function createTaskboardServer(options = {}) {
   const routePrefix = resolved.instanceToken ? `/${resolved.instanceToken}` : "";
   const database = new TaskboardDatabase(resolved.databasePath);
   const events = new EventHub();
+  const desktopHost = new CodexHostAppServer({ hostId: "local" });
+  let desktopWorkspaces = {};
   let clientStorageWrite = Promise.resolve();
 
   async function readClientStorage() {
@@ -1528,11 +1532,12 @@ export function createTaskboardServer(options = {}) {
       }
       let resolvedWorkspace;
       try {
-        resolvedWorkspace = await resolveAiWorkspace(
-          projectId,
-          resolved.codexStatePath,
-          database,
-        );
+        const desktopWorkspace = desktopWorkspaces[codexTarget?.codexProjectId ?? projectId];
+        resolvedWorkspace = desktopWorkspace
+          ? await resolveMappedAiWorkspace(projectId, database.getProject(projectId), {
+              [projectId]: desktopWorkspace,
+            })
+          : await resolveAiWorkspace(projectId, resolved.codexStatePath, database);
       } catch (error) {
         if (
           !(error instanceof ApiError)
@@ -1893,6 +1898,29 @@ export function createTaskboardServer(options = {}) {
           [threadId, await readCodexSessionState(threadId)]
         )));
         return sendJson(response, 200, { progress: Object.fromEntries(entries) });
+      }
+
+      if (pathname === "/api/local/desktop-context" || pathname === "/api/local/desktop-automation") {
+        if (!resolved.instanceToken || !process.connected) {
+          throw new ApiError(503, "DESKTOP_HOST_UNAVAILABLE", "请先启动 Codex Taskboard 桌面 App");
+        }
+        if (pathname === "/api/local/desktop-context") {
+          if (request.method !== "GET") return methodNotAllowed(response, ["GET"]);
+          const context = await desktopHost.request("taskboard/desktop-context", {});
+          desktopWorkspaces = Object.fromEntries((context.projects ?? [])
+            .filter((project) => project.projectKind === "local" && project.workspacePath)
+            .map((project) => [project.id, project.workspacePath]));
+          return sendJson(response, 200, context);
+        }
+        if (request.method !== "POST") return methodNotAllowed(response, ["POST"]);
+        const body = await readJson(request);
+        assertPlainObject(body);
+        const automation = parseTaskboardAutomationHostRequest({
+          ...body, id: randomUUID(), action: "automation", skillPath: resolved.skillPath,
+        });
+        if (!automation) throw new ApiError(400, "INVALID_AUTOMATION", "Invalid automation request");
+        const result = await desktopHost.request("taskboard/desktop-automation", automation);
+        return sendJson(response, 200, { ...result, ok: true, requestId: automation.requestId });
       }
 
       if (pathname === "/api/local/host-runtime") {
@@ -2275,7 +2303,7 @@ export function createTaskboardServer(options = {}) {
           throw new ApiError(400, "UNKNOWN_QUERY_PARAMETER", "GET /api/device-workspaces does not accept query parameters");
         }
         return sendJson(response, 200, {
-          workspaces: await readCodexProjectWorkspaces(resolved.codexStatePath),
+          workspaces: { ...await readCodexProjectWorkspaces(resolved.codexStatePath), ...desktopWorkspaces },
         });
       }
 
@@ -3226,6 +3254,7 @@ export function createTaskboardServer(options = {}) {
       events.close();
       for (const response of aiEventResponses) response.end();
       aiEventResponses.clear();
+      await desktopHost.close();
       await aiChat.close();
       await projectSummary.close();
       await serverClosed;

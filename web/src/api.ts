@@ -806,3 +806,11 @@ export function resolvePersistedAttachmentUrl(value: string): string {
   }
   return value;
 }
+
+export function getDesktopHostContext(): Promise<HostContext> {
+  return request("/api/local/desktop-context");
+}
+
+export function requestDesktopAutomation<T>(payload: Record<string, unknown>): Promise<T> {
+  return request("/api/local/desktop-automation", { method: "POST", body: JSON.stringify(payload) });
+}

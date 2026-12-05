@@ -4,6 +4,8 @@ import { taskPriorityLabel, taskStatusLabel, useTaskboardI18n } from "../i18n";
 import { labelPresentation } from "../labels";
 import type { TaskCardPresentation } from "../taskConversations";
 import { TASK_PRIORITIES, TASK_STATUSES, type ActorIdentity, type Task, type TaskDraft, type TaskStatus } from "../types";
+import { IssueCheckbox, useIssueSelection } from "./IssueSelection";
+import { IssueTree } from "./IssueTree";
 import { ActorAvatar } from "./ActorAvatar";
 import { LinearIcon } from "./LinearIcon";
 import { DueDateIcon, PriorityIcon, StatusIcon } from "./SemanticIcons";
@@ -43,6 +45,7 @@ export function IssueListView({
   onUpdate,
 }: IssueListViewProps) {
   const { language, locale, text } = useTaskboardI18n();
+  const selection = useIssueSelection();
   const [collapsed, setCollapsed] = useState(() => new Set(COLLAPSED_BY_DEFAULT));
   const [priorityMenuTaskId, setPriorityMenuTaskId] = useState<string | null>(null);
 
@@ -80,7 +83,7 @@ export function IssueListView({
                     const assigneeTarget = assigneeTargetForActor(task.assignee, currentUser) ?? "current-user";
                     const displayIdentifier = task.externalKey ?? task.identifier;
                     return (
-                      <div
+                      <div className="issue-list-tree-item" key={task.id}><div
                         className={`issue-list-row${presentations[task.id]?.unread ? " is-unread" : ""}`}
                         role="button"
                         tabIndex={0}
@@ -91,6 +94,7 @@ export function IssueListView({
                         }}
                       >
                         <span className="issue-list-title-cell">
+                          <IssueCheckbox task={task} />
                           <small>{displayIdentifier}</small>
                           <strong>{task.title}</strong>
                           {presentations[task.id]?.unread && <span className="task-unread-dot" aria-label={text("有未读更新", "Unread updates")} />}
@@ -167,6 +171,10 @@ export function IssueListView({
                           {createdDate(task.createdAt, locale)}
                         </time>
                       </div>
+                      {selection && <IssueTree task={task} tasks={selection.tasks} onOpenTask={(issue) => {
+                        const child = selection.tasks.find((candidate) => candidate.id === issue.id);
+                        if (child) onOpenTask(child);
+                      }} />}</div>
                     );
                   }) : (
                     <div className="issue-list-empty">

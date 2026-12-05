@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(target_os = "macos")]
+mod taskboard_window;
+
+#[cfg(target_os = "macos")]
 use dispatch2::{run_on_main, MainThreadBound};
 use futures_util::{future::{BoxFuture, Shared}, FutureExt};
 #[cfg(target_os = "macos")]
@@ -45,7 +48,7 @@ use std::{
 use tauri::ActivationPolicy;
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem},
-    tray::TrayIconBuilder,
+    tray::{TrayIconBuilder, TrayIconEvent, MouseButton, MouseButtonState},
     AppHandle, Emitter, Manager,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
@@ -1558,6 +1561,8 @@ fn watch_launcher_output<R: std::io::Read + Send + 'static>(
             let Ok(event) = serde_json::from_str::<LauncherEvent>(&line) else {
                 continue;
             };
+            #[cfg(target_os = "macos")]
+            let show_standalone = matches!(&event, LauncherEvent::Injected);
             update_snapshot(&app, &state, |snapshot| {
                 if state.generation.load(Ordering::SeqCst) != generation
                     || snapshot.child_pid != Some(pid)
@@ -1594,6 +1599,17 @@ fn watch_launcher_output<R: std::io::Read + Send + 'static>(
                     }
                 }
             });
+            #[cfg(target_os = "macos")]
+            if show_standalone && app.get_webview_window("taskboard").is_none()
+                && state.generation.load(Ordering::SeqCst) == generation {
+                let app_for_window = app.clone();
+                let state_for_window = Arc::clone(&state);
+                let _ = app.run_on_main_thread(move || {
+                    if let Err(error) = open_standalone_taskboard(&app_for_window, &state_for_window) {
+                        append_log(&state_for_window, &format!("Standalone window open failed: {error}"));
+                    }
+                });
+            }
         }
     });
 }
@@ -1711,7 +1727,9 @@ fn start_launcher_locked(
     command.arg(&injector_path);
     #[cfg(target_os = "windows")]
     command.arg(r"scripts\codex-injector.mjs");
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    command.args(["--launch", "--watch", "--port", &codex_port]);
+    #[cfg(target_os = "windows")]
     command.args(["--launch", "--watch", "--open", "--port", &codex_port]);
     #[cfg(target_os = "linux")]
     command.args(["--launch", "--watch", "--open", "--cdp-pipe"]);
@@ -1944,6 +1962,17 @@ fn open_taskboard(state: &LauncherState) -> Result<(), String> {
     let mut snapshot = state.snapshot.lock().unwrap();
     snapshot.open_request_pending = true;
     signal_pending_taskboard_open(state, &mut snapshot)
+}
+
+#[cfg(target_os = "macos")]
+fn open_standalone_taskboard(app: &AppHandle, state: &LauncherState) -> Result<(), String> {
+    let descriptor = fs::read_to_string(state.data_directory.join("launcher-runtime.json"))
+        .map_err(|_| "任务面板服务正在启动，请稍后再试".to_string())?;
+    let descriptor: LauncherRuntimeDescriptor =
+        serde_json::from_str(&descriptor).map_err(|error| error.to_string())?;
+    let url = format!("{}/?host=desktop", descriptor.url.trim_end_matches('/'));
+    let url = tauri::Url::parse(&url).map_err(|error| error.to_string())?;
+    taskboard_window::open(app, url)
 }
 
 fn open_taskboard_in_browser(state: &LauncherState) -> Result<(), String> {
@@ -2452,7 +2481,9 @@ fn main() {
             )?;
             *state.status_menu.lock().unwrap() = Some(launcher_status.clone());
             let open_taskboard_item =
-                MenuItem::with_id(app, "open-taskboard", "打开任务面板", true, None::<&str>)?;
+                MenuItem::with_id(app, "open-taskboard", "在 Codex 打开任务面板", true, None::<&str>)?;
+            #[cfg(target_os = "macos")]
+            let open_standalone = MenuItem::with_id(app, "open-standalone", "打开独立看板", true, None::<&str>)?;
             let open_taskboard_web = MenuItem::with_id(
                 app,
                 "open-taskboard-web",
@@ -2480,6 +2511,7 @@ fn main() {
                 &[
                     &app_info,
                     &launcher_status,
+                    &open_standalone,
                     &open_taskboard_item,
                     &open_taskboard_web,
                     &restart_codex,
@@ -2511,7 +2543,27 @@ fn main() {
                 .icon_as_template(true)
                 .tooltip("Codex Taskboard")
                 .menu(&tray_menu)
+                .show_menu_on_left_click(cfg!(not(target_os = "macos")))
+                .on_tray_icon_event(|tray, event| {
+                    #[cfg(target_os = "macos")]
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                        let app = tray.app_handle();
+                        if let Some(state) = app.try_state::<Arc<LauncherState>>() {
+                            if let Err(error) = open_standalone_taskboard(app, &state) {
+                                show_error_dialog(app, "Taskboard 打开失败", &error);
+                            }
+                        }
+                    }
+                })
                 .on_menu_event(move |app, event| match event.id().as_ref() {
+                    #[cfg(target_os = "macos")]
+                    "open-standalone" => {
+                        if let Some(state) = app.try_state::<Arc<LauncherState>>() {
+                            if let Err(error) = open_standalone_taskboard(app, &state) {
+                                show_error_dialog(app, "Taskboard 打开失败", &error);
+                            }
+                        }
+                    }
                     "check-update" => {
                         let Some(state) = app.try_state::<Arc<LauncherState>>() else {
                             return;
@@ -2697,7 +2749,7 @@ fn main() {
             let Some(state) = app_handle.try_state::<Arc<LauncherState>>() else {
                 return;
             };
-            let result = start_launcher(app_handle, &state).and_then(|_| open_taskboard(&state));
+            let result = open_standalone_taskboard(app_handle, &state);
             if let Err(error) = result {
                 append_log(&state, &format!("Launcher panel reopen failed: {error}"));
                 show_error_dialog(

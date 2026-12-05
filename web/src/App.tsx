@@ -53,6 +53,9 @@ import {
   actorForAssigneeTarget,
   assigneeTargetForActor,
 } from "./actors";
+import { getDesktopHostContext, requestDesktopAutomation } from "./api";
+import { hierarchyTasks, rootIssues } from "./issueHierarchy";
+import { IssueSelectionProvider } from "./components/IssueSelection";
 import { BoardColumn } from "./components/BoardColumn";
 import type { AiChatOpenThreadRequest } from "./components/AiChat";
 import {
@@ -731,6 +734,7 @@ function LocalRealtimeSync({
 export function App() {
   const query = useMemo(() => new URL(document.baseURI).searchParams, []);
   const host = query.get("host");
+  const desktop = host === "desktop";
   const embedded = host === "codex" || host === "deepseek-harness";
   const undoShortcut = navigator.userAgent.includes("Macintosh") ? "⌘Z" : "Ctrl+Z";
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
@@ -1027,8 +1031,8 @@ export function App() {
   const automationProjectContext = useMemo<Partial<CodexProjectIdentity> & {
     unavailableReason: string | null;
   }>(() => {
-    if (!embedded || window.parent === window) {
-      return { unavailableReason: text("仅可在 Codex App 中使用", "Available only in the Codex app") };
+    if (!desktop && (!embedded || window.parent === window)) {
+      return { unavailableReason: text("仅可在 Codex App 或独立桌面窗口中使用", "Available in Codex or the desktop window") };
     }
     if (!isLocalTaskboardOrigin(new URL(document.baseURI).origin)) {
       return { unavailableReason: text("仅本地任务面板可用", "Available only on the local taskboard") };
@@ -1108,6 +1112,7 @@ export function App() {
     };
   }, [
     deviceWorkspacePaths,
+    desktop,
     embedded,
     hostContext,
     manageTaskboardSkillPath,
@@ -1330,19 +1335,7 @@ export function App() {
     automationId?: string,
   ) => {
     const requestId = window.crypto.randomUUID();
-    const response = new Promise<AutomationHostResponse>((resolve, reject) => {
-      const timeoutId = window.setTimeout(() => {
-        pendingAutomationRequestsRef.current.delete(requestId);
-        reject(new Error(textRef.current(
-          "Codex 自动化没有响应，请稍后重试",
-          "Codex automation did not respond. Try again later.",
-        )));
-      }, 10_000);
-      pendingAutomationRequestsRef.current.set(requestId, { resolve, reject, timeoutId });
-    });
-    postEmbeddedHostMessage({
-      type: "taskboard:automation-request",
-      payload: {
+    const payload = {
         requestId,
         operation,
         taskboardProjectId: context.taskboardProjectId,
@@ -1359,10 +1352,21 @@ export function App() {
         intervalMinutes: options.intervalMinutes,
         model: options.model,
         reasoningEffort: options.reasoningEffort,
-      },
+      };
+    if (desktop) return requestDesktopAutomation<AutomationHostResponse>(payload);
+    const response = new Promise<AutomationHostResponse>((resolve, reject) => {
+      const timeoutId = window.setTimeout(() => {
+        pendingAutomationRequestsRef.current.delete(requestId);
+        reject(new Error(textRef.current(
+          "Codex 自动化没有响应，请稍后重试",
+          "Codex automation did not respond. Try again later.",
+        )));
+      }, 10_000);
+      pendingAutomationRequestsRef.current.set(requestId, { resolve, reject, timeoutId });
     });
+    postEmbeddedHostMessage({ type: "taskboard:automation-request", payload });
     return response;
-  }, []);
+  }, [desktop]);
 
   const drainQueuedAutomationSaves = useCallback(async (preferredProjectId?: string) => {
     if (automationRequestInFlightRef.current) return;
@@ -1802,6 +1806,24 @@ export function App() {
     selectedProjectAutomation?.idleReason,
     reconcileProjectAutomation,
   ]);
+
+  useEffect(() => {
+    if (!desktop) return;
+    let active = true;
+    const sync = async () => {
+      try {
+        const context = await getDesktopHostContext();
+        if (!active) return;
+        setHostContext((previous) => JSON.stringify(previous) === JSON.stringify(context) ? previous : context);
+        setCurrentUserActor(context.user);
+      } catch (error) {
+        if (active) setAutomationError(error instanceof Error ? error.message : String(error));
+      }
+    };
+    void sync();
+    const timer = window.setInterval(() => void sync(), 5_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [desktop]);
 
   useEffect(() => {
     if (!embedded || window.parent === window) return;
@@ -2309,6 +2331,9 @@ export function App() {
     ).sort(taskComparator);
   }, [filters, language, search, taskComparator, tasks]);
 
+  const nestedTasks = useMemo(() => hierarchyTasks(filteredTasks, tasks), [filteredTasks, tasks]);
+  const topLevelTasks = useMemo(() => rootIssues(nestedTasks).sort(taskComparator), [nestedTasks, taskComparator]);
+
   const filteredArchivedTasks = useMemo(() => archivedTasks.filter(
     (task) => matchesTaskSearch(task, search, language) && matchesTaskFilters(task, filters),
   ).sort(taskComparator), [archivedTasks, filters, language, search, taskComparator]);
@@ -2348,9 +2373,9 @@ export function App() {
 
   const tasksByStatus = useMemo(() => {
     return Object.fromEntries(
-      TASK_STATUSES.map((status) => [status, filteredTasks.filter((task) => task.status === status)]),
+      TASK_STATUSES.map((status) => [status, topLevelTasks.filter((task) => task.status === status)]),
     ) as Record<TaskStatus, Task[]>;
-  }, [filteredTasks]);
+  }, [topLevelTasks]);
 
   const mainBoardItems = boardDisplaySettings.mainStatuses.filter(
     (status) => status !== "blocked"
@@ -3369,6 +3394,7 @@ export function App() {
 
   return (
     <TaskboardLanguageProvider language={language}>
+      <IssueSelectionProvider key={`${selectedProjectId}:${boardView}:${search}:${JSON.stringify(filters)}`} tasks={tasks} visibleTasks={filteredTasks} onUpdate={updateTaskProperties}>
       <div className={`app-shell${embedded ? " embedded" : ""}`} style={appShellStyle}>
       {taskboardMetadata && taskboardMetadata.mode !== "cloud" && (
         <LocalRealtimeSync
@@ -3824,7 +3850,7 @@ export function App() {
         ) : boardView === "list" ? (
           <IssueListView
             scrollRef={issueListRef}
-            tasks={filteredTasks}
+            tasks={topLevelTasks}
             presentations={taskPresentations}
             currentUser={currentUser}
             hasActiveFilters={hasActiveTaskFilters}
@@ -4245,6 +4271,7 @@ export function App() {
 
       <Toasts />
       </div>
+      </IssueSelectionProvider>
     </TaskboardLanguageProvider>
   );
 }

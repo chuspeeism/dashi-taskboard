@@ -9770,3 +9770,25 @@ kbd {
   .dashboard-metric { border-top: var(--border-hairline) solid var(--border); }
   .dashboard-metric:first-child { border-top: 0; }
 }
+
+/* Nested issues share their parent's card and remain individually selectable. */
+.issue-select-checkbox { width: 14px; height: 14px; margin: 0 6px 0 0; accent-color: var(--accent); cursor: pointer; flex: 0 0 auto; pointer-events: auto; }
+.issue-tree { margin-top: 10px; font-size: 12px; color: var(--text-secondary); pointer-events: auto !important; }
+.issue-tree > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 5px 0; }
+.issue-tree > summary::before { content: "▸"; }
+.issue-tree[open] > summary::before { content: "▾"; }
+.issue-tree progress { width: 60px; height: 5px; accent-color: var(--accent); }
+.issue-tree-children { padding-left: 12px; border-left: 1px solid var(--border); }
+.issue-tree-toggle, .issue-tree-toggle-spacer { width: 16px; flex: 0 0 16px; }
+.issue-tree-toggle { border: 0; background: none; color: inherit; padding: 0; cursor: pointer; }
+.issue-tree-row { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 7px 0; }
+.issue-tree-row > svg { flex-shrink: 0; }
+.issue-tree-open { display: flex; flex: 1; min-width: 0; gap: 6px; align-items: center; border: 0; padding: 0; background: none; color: var(--text-primary); text-align: left; cursor: pointer; font: inherit; }
+.issue-tree-open small { color: var(--text-secondary); flex-shrink: 0; font-size: 10px; }
+.issue-tree-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.issue-tree-status { font-size: 10px; flex-shrink: 0; }
+.issue-tree-progress { font-variant-numeric: tabular-nums; font-size: 10px; flex-shrink: 0; }
+.issue-tree-remove { border: 0; background: none; color: var(--text-secondary); cursor: pointer; }
+.issue-list-tree-item > .issue-tree { margin: 0 24px 8px; }
+.issue-bulk-toolbar { position: fixed; z-index: 150; bottom: 24px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 12px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text-primary); box-shadow: 0 8px 32px #0003; font-size: 13px; white-space: nowrap; }
+.issue-bulk-toolbar button, .issue-bulk-toolbar select { border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
