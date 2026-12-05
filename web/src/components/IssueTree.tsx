@@ -24,7 +24,7 @@ export function IssueTree({ task, tasks, onOpenTask, open = false, onRemove }: {
     const children = child?.relations.subIssues ?? [];
     const progress = descendantProgress(current, byId);
     const next = new Set(ancestors).add(issue.id);
-    const row = <div className="issue-tree-row">
+    const row = <div className={`issue-tree-row${onRemove ? " issue-relation-row" : ""}`}>
       {children.length > 0 ? <button type="button" className="issue-tree-toggle"
         aria-label={text(`${expanded.has(issue.id) ? "收起" : "展开"} ${current.identifier} 的子议题`, `${expanded.has(issue.id) ? "Collapse" : "Expand"} ${current.identifier} sub-issues`)}
         aria-expanded={expanded.has(issue.id)} onClick={() => setExpanded((previous) => {
@@ -37,7 +37,7 @@ export function IssueTree({ task, tasks, onOpenTask, open = false, onRemove }: {
       </button>
       <span className="issue-tree-status">{taskStatusLabel(language, current.status)}</span>
       {progress.total > 0 && <span className="issue-tree-progress" title={text("所有层级子议题完成进度", "Completion across all descendant issues")}>{progress.done}/{progress.total}</span>}
-      {child && onRemove && <button type="button" className="issue-tree-remove" aria-label={text(`移除 ${current.identifier} 的父子关系`, `Unlink ${current.identifier}`)} onClick={() => onRemove(child, parentId)}>×</button>}
+      {child && onRemove && <button type="button" className="issue-tree-remove" aria-label={text(`移除 ${current.externalKey ?? current.identifier}`, `Remove ${current.externalKey ?? current.identifier}`)} onClick={() => onRemove(child, parentId)}>×</button>}
     </div>;
     return <div className="issue-tree-node" key={issue.id}>
       {row}

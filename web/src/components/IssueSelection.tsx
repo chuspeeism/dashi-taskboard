@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { taskStatusLabel, useTaskboardI18n } from "../i18n";
 import { TASK_STATUSES, type Task, type TaskDraft, type TaskStatus } from "../types";
 
@@ -11,7 +11,8 @@ const IssueSelectionContext = createContext<{
 
 export function useIssueSelection() { return useContext(IssueSelectionContext); }
 
-export function IssueSelectionProvider({ tasks, visibleTasks, onUpdate, children }: {
+export function IssueSelectionProvider({ scope, tasks, visibleTasks, onUpdate, children }: {
+  scope: string;
   tasks: Task[];
   visibleTasks: Task[];
   onUpdate: (task: Task, changes: Partial<TaskDraft>) => Promise<Task>;
@@ -20,6 +21,7 @@ export function IssueSelectionProvider({ tasks, visibleTasks, onUpdate, children
   const { language, text } = useTaskboardI18n();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  useEffect(() => setSelected(new Set()), [scope]);
   const selectedTasks = tasks.filter((task) => selected.has(task.id));
   const value = useMemo(() => ({ tasks, selected, busy, toggle: (id: string) => {
     setSelected((current) => {

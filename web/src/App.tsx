@@ -3394,7 +3394,7 @@ export function App() {
 
   return (
     <TaskboardLanguageProvider language={language}>
-      <IssueSelectionProvider key={`${selectedProjectId}:${boardView}:${search}:${JSON.stringify(filters)}`} tasks={tasks} visibleTasks={filteredTasks} onUpdate={updateTaskProperties}>
+      <IssueSelectionProvider scope={`${selectedProjectId}:${boardView}:${search}:${JSON.stringify(filters)}`} tasks={tasks} visibleTasks={filteredTasks} onUpdate={updateTaskProperties}>
       <div className={`app-shell${embedded ? " embedded" : ""}`} style={appShellStyle}>
       {taskboardMetadata && taskboardMetadata.mode !== "cloud" && (
         <LocalRealtimeSync
