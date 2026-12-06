@@ -60,7 +60,7 @@ const AI_CHAT_TURN_BODY_LIMIT = 25 * 1024 * 1024;
 const AI_CHAT_ATTACHMENT_LIMIT = 10;
 const AI_CHAT_SKILL_MARKER = "\uFFFC";
 const HOST_RUNTIME_TTL_MS = 3_000;
-const CODEX_PLAN_TAIL_BYTES = 16 * 1024 * 1024;
+const CODEX_PLAN_TAIL_BYTES = 128 * 1024 * 1024;
 const INLINE_ATTACHMENT_TYPES = new Set([
   "application/pdf",
   "image/avif",
@@ -1689,20 +1689,22 @@ export function createTaskboardServer(options = {}) {
     for (let index = records.length - 1; index >= 0; index -= 1) {
       const record = records[index];
       const payload = record?.payload;
-      if (payload?.type !== "custom_tool_call" || typeof payload.input !== "string") continue;
+      if (!["custom_tool_call", "function_call"].includes(payload?.type)) continue;
+      const rawInput = payload.input ?? payload.arguments;
+      if (typeof rawInput !== "string") continue;
 
       let statuses = [];
       if (payload.name === "update_plan") {
         try {
-          const input = JSON.parse(payload.input);
+          const input = JSON.parse(rawInput);
           statuses = Array.isArray(input.plan)
             ? input.plan.map((item) => item?.status).filter(Boolean)
             : [];
         } catch {}
       } else if (payload.name === "exec") {
-        const callIndex = payload.input.lastIndexOf("tools.update_plan(");
+        const callIndex = rawInput.lastIndexOf("tools.update_plan(");
         if (callIndex < 0) continue;
-        statuses = [...payload.input.slice(callIndex).matchAll(
+        statuses = [...rawInput.slice(callIndex).matchAll(
           /["']?status["']?\s*:\s*["'](completed|in_progress|pending)["']/g,
         )].map((match) => match[1]);
       }
@@ -1717,8 +1719,8 @@ export function createTaskboardServer(options = {}) {
     }
 
     const state = {
-      completed: progress?.completed ?? null,
-      total: progress?.total ?? null,
+      completed: progress?.completed ?? cached?.state?.completed ?? null,
+      total: progress?.total ?? cached?.state?.total ?? null,
       running: runningTurnId !== null,
     };
     codexSessionStateCache.set(sessionPath, {
