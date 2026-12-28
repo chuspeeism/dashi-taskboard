@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { parse as parseToml } from "smol-toml";
 
 import { withoutTaskboardLauncherEnvironment } from "../shared/codex-environment.mjs";
+import { readCodexGlobalState } from "../shared/codex-global-state.mjs";
 import { executableCommand } from "../shared/executable-command.mjs";
 import { composerReferencePersistence } from "../shared/composer-reference.mjs";
 import { ApiError } from "../shared/api-fields.mjs";
@@ -228,7 +229,7 @@ export async function loadDeviceWorkspaces(codexStatePath, database) {
   const workspaces = new Map();
   let localProjects = {};
   try {
-    const state = JSON.parse(await readFile(codexStatePath, "utf8"));
+    const state = await readCodexGlobalState(codexStatePath);
     if (
       state?.["local-projects"]
       && typeof state["local-projects"] === "object"

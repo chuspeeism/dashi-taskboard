@@ -33,6 +33,7 @@ import {
 } from "../shared/domain.mjs";
 import { resolveCodexExecutable } from "../shared/codex-executable.mjs";
 import { withoutTaskboardLauncherEnvironment } from "../shared/codex-environment.mjs";
+import { readCodexGlobalState } from "../shared/codex-global-state.mjs";
 import { AiChatService } from "./ai-chat.mjs";
 import {
   resolveAiWorkspace,
@@ -1211,7 +1212,7 @@ function codexProjectRoot(state, projectId) {
 
 async function readCodexProjectWorkspaces(codexStatePath) {
   try {
-    const state = JSON.parse(await readFile(codexStatePath, "utf8"));
+    const state = await readCodexGlobalState(codexStatePath);
     const projects = state["local-projects"];
     if (!projects || typeof projects !== "object" || Array.isArray(projects)) return {};
     return Object.fromEntries(Object.keys(projects).flatMap((projectId) => {
@@ -1240,7 +1241,7 @@ function latestThreadCwd(value, threadId) {
 
 async function resolveProjectWorkspace(project, codexProjectId, codexThreadId, codexStatePath, codexProcessesPath) {
   try {
-    const state = JSON.parse(await readFile(codexStatePath, "utf8"));
+    const state = await readCodexGlobalState(codexStatePath);
     const assignment = state["thread-project-assignments"]?.[codexThreadId];
     const root = codexProjectRoot(state, project.id)
       ?? codexProjectRoot(state, codexProjectId)
